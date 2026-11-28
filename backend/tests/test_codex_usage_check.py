@@ -29,6 +29,14 @@ def test_the_api_message_is_the_reason():
     )
 
 
+def test_a_coloured_error_line_is_read_too():
+    # As Codex prints it: the label in bold red, then reset.
+    coloured = API_ERROR.replace("ERROR:", "\x1b[1m\x1b[31mERROR:\x1b[0m \x1b[0m", 1)
+    assert check.failure_reason(BANNER + coloured + "\n", 1) == (
+        "The 'some-model' model is not supported when using Codex with a ChatGPT account."
+    )
+
+
 def test_a_plain_error_line_is_kept_as_it_is():
     assert check.failure_reason(BANNER + "ERROR: stream disconnected\n", 1) == "stream disconnected"
 

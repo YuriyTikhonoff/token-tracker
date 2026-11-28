@@ -11,7 +11,8 @@
   4.5, 4.1 and 4, Sonnet 4.5 and 4 added, cache reads of Sonnet 5.5 and Fable 5 corrected.
 - Subagent transcripts are read.
 - When the Codex reading of a manual Refresh fails, the notice gives Codex's own reason (for
-  example a model the account cannot use) instead of "returned non-zero exit status 1".
+  example a model the account cannot use) instead of "returned non-zero exit status 1". Codex
+  colours its error label, and the colour codes no longer hide the reason behind the raw output.
 - Audits of the cost calculation are recorded in the database (`token-tracker audit-costs`); the
   dashboard and `doctor` say when the last one is more than two weeks old.
 - The top of the dashboard is one sticky toolbar: account switcher, notices, the time of the last

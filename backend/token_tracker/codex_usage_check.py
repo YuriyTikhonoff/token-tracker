@@ -13,6 +13,7 @@ informed call rather than a background cost that compounds unattended.
 """
 import argparse
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -26,6 +27,10 @@ DEFAULT_DB_PATH = codex_ingest.DEFAULT_DB_PATH
 PROMPT = 'Reply with just the word "ok" and nothing else.'
 
 
+# Terminal colour codes: Codex colours its `ERROR:` label even when stderr is not a terminal.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
 class CodexCheckError(Exception):
     """`codex exec` failed; the message is Codex's own reason, for the dashboard."""
 
@@ -37,7 +42,8 @@ def failure_reason(stderr, returncode):
     plain `ERROR: text`) after a banner of settings. The last such line wins;
     without one, the last line of stderr; without that, the exit status.
     """
-    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    plain = _ANSI.sub("", stderr or "")
+    lines = [line.strip() for line in plain.splitlines() if line.strip()]
     for line in reversed(lines):
         if not line.startswith("ERROR:"):
             continue
