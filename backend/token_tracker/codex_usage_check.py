@@ -12,6 +12,7 @@ explicit user-triggered refresh, where spending the tokens is the user's own
 informed call rather than a background cost that compounds unattended.
 """
 import argparse
+import json
 import subprocess
 from pathlib import Path
 
@@ -25,19 +26,53 @@ DEFAULT_DB_PATH = codex_ingest.DEFAULT_DB_PATH
 PROMPT = 'Reply with just the word "ok" and nothing else.'
 
 
+class CodexCheckError(Exception):
+    """`codex exec` failed; the message is Codex's own reason, for the dashboard."""
+
+
+def failure_reason(stderr, returncode):
+    """What went wrong, from what `codex exec` wrote to stderr.
+
+    Codex prints the API's answer as `ERROR: {"error": {"message": ...}}` (or a
+    plain `ERROR: text`) after a banner of settings. The last such line wins;
+    without one, the last line of stderr; without that, the exit status.
+    """
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    for line in reversed(lines):
+        if not line.startswith("ERROR:"):
+            continue
+        text = line.removeprefix("ERROR:").strip()
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            return text
+        error = payload.get("error") if isinstance(payload, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        return message or text
+    if lines:
+        return lines[-1]
+    return f"codex exited with status {returncode}"
+
+
 def trigger_fresh_turn(timeout=60):
-    subprocess.run(
-        [
-            "codex", "exec",
-            "--skip-git-repo-check",
-            "--sandbox", "read-only",
-            PROMPT,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=True,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "codex", "exec",
+                "--skip-git-repo-check",
+                "--sandbox", "read-only",
+                PROMPT,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except FileNotFoundError as error:
+        raise CodexCheckError("the codex command was not found") from error
+    except subprocess.TimeoutExpired as error:
+        raise CodexCheckError(f"codex did not answer within {timeout} s") from error
+    if result.returncode != 0:
+        raise CodexCheckError(failure_reason(result.stderr, result.returncode))
 
 
 def run(sessions_dir=DEFAULT_SESSIONS_DIR, db_path=DEFAULT_DB_PATH):
