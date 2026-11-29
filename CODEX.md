@@ -41,7 +41,8 @@ The tradeoff: that reading is only as fresh as the last real turn the user
 happened to run. There's no free/side-effect-free "codex status" check —
 forcing a fresh reading means running an actual `codex exec` turn, which is
 really billed (~15k tokens observed for a one-word reply). See
-`backend/token_tracker/codex_usage_check.py`, which runs a trivial `codex exec` and
+`backend/token_tracker/codex_usage_check.py`, which runs a trivial `codex exec` (on its own model, `MODEL`, not the one in
+`~/.codex/config.toml`) and
 then re-runs `codex_ingest.py` to pick up the fresh rate-limit line it
 wrote. Because of that cost, this only runs when a user explicitly clicks
 the dashboard's Refresh button (`POST /api/refresh?trigger_codex_usage_check=true`)

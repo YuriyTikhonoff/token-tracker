@@ -26,6 +26,11 @@ DEFAULT_DB_PATH = codex_ingest.DEFAULT_DB_PATH
 # minimize both the token cost and the chance of the model doing real work.
 PROMPT = 'Reply with just the word "ok" and nothing else.'
 
+# The check names its own model, so it does not break when the model in
+# ~/.codex/config.toml leaves the account's catalog (gpt-5.6-sol did, 29 Nov 2026).
+# gpt-reserve is the catalog's fast and cheap one.
+MODEL = "gpt-reserve"
+
 
 # Terminal colour codes: Codex colours its `ERROR:` label even when stderr is not a terminal.
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -67,6 +72,7 @@ def trigger_fresh_turn(timeout=60):
                 "codex", "exec",
                 "--skip-git-repo-check",
                 "--sandbox", "read-only",
+                "--model", MODEL,
                 PROMPT,
             ],
             capture_output=True,

@@ -69,6 +69,19 @@ def test_a_successful_turn_raises_nothing(monkeypatch):
     check.trigger_fresh_turn()
 
 
+def test_the_turn_names_its_own_model_not_the_one_in_codex_s_config(monkeypatch):
+    calls = []
+
+    def run(args, **_kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr=BANNER)
+
+    monkeypatch.setattr(check.subprocess, "run", run)
+    check.trigger_fresh_turn()
+    [args] = calls
+    assert args[args.index("--model") + 1] == check.MODEL
+
+
 def test_a_missing_codex_command_is_named(monkeypatch):
     monkeypatch.setattr(check.subprocess, "run", _fake_run(raises=FileNotFoundError("codex")))
     with pytest.raises(check.CodexCheckError, match="codex command was not found"):
