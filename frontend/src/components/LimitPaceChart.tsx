@@ -14,6 +14,8 @@ import { OVER_PACE_COLOR, UNDER_PACE_COLOR } from "./LimitRow";
 
 interface LimitPaceChartProps {
   snapshot: UsageSnapshotTrend;
+  /** Whose limit this is, when every account's weekly limit gets its own chart. */
+  account?: { label: string; color: string };
 }
 
 const HOUR_MS = 3_600_000;
@@ -40,7 +42,7 @@ function linePath(points: Point[], x: (ms: number) => number, y: (pct: number) =
 // pace LimitRow's bar uses): grey between the lines is unused plan, yellow is
 // usage over it, and the dotted line carries the current rate on to the limit
 // or the reset.
-export function LimitPaceChart({ snapshot }: LimitPaceChartProps) {
+export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const clipId = useId();
   // A closed window has no current line to draw; the limit row says it needs a fresh reading.
   if (!snapshot.resets_at || snapshot.stale) return null;
@@ -92,14 +94,22 @@ export function LimitPaceChart({ snapshot }: LimitPaceChartProps) {
   return (
     <section className="rounded-lg border border-[#262b36] bg-[#161a23] px-6 py-5">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 text-[0.85rem]">
-        <span className="text-[#c7cbd4]">{snapshot.scope}: fact vs plan</span>
+        <span className="flex items-center gap-2 text-[#c7cbd4]">
+          {account && (
+            <>
+              <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: account.color }} aria-hidden />
+              <span>{account.label} ·</span>
+            </>
+          )}
+          {snapshot.scope}: fact vs plan
+        </span>
         <span className="text-[#5c6068]">plan: even pace to the reset</span>
       </div>
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="block h-auto w-full"
         role="img"
-        aria-label={`${snapshot.scope}: ${Math.round(pctNow)}% used, plan ${Math.round(planNow)}%`}
+        aria-label={`${account ? `${account.label}, ` : ""}${snapshot.scope}: ${Math.round(pctNow)}% used, plan ${Math.round(planNow)}%`}
       >
         <defs>
           <clipPath id={`${clipId}-over`}>

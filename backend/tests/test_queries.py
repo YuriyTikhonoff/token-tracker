@@ -192,7 +192,8 @@ def test_weekly_limits_are_listed_per_account_and_only_for_weekly_scopes(db):
     assert [entry["account_uuid"] for entry in limits] == ["me", "guest"]  # no readings: left out
     assert [[s["scope"] for s in entry["snapshots"]] for entry in limits] == [["Current week (all models)"]] * 2
     assert [entry["snapshots"][0]["captured_pct_used"] for entry in limits] == [5.0, 40.0]
-    assert limits[0]["snapshots"][0]["history"] == []
+    # Each account's chart draws from its own history.
+    assert [[p["pct_used"] for p in entry["snapshots"][0]["history"]] for entry in limits] == [[5.0], [40.0]]
 
 
 def test_limit_history_covers_the_current_window_and_drops_flat_runs(db):

@@ -72,7 +72,12 @@ function App() {
               approximateCosts={unknownModels.length > 0}
             />
           </div>
-          <LimitPaceCharts snapshots={overview.usage_snapshots} />
+          <LimitPaceCharts
+            snapshots={overview.usage_snapshots}
+            accounts={overview.accounts}
+            selectedAccount={selectedAccount}
+            weeklyByAccount={overview.weekly_limits_by_account ?? []}
+          />
         </>
       )}
       {!data && (
