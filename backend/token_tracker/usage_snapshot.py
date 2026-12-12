@@ -29,11 +29,13 @@ USAGE_TIMEOUT_SECONDS = 150
 
 
 # e.g. "Current session: 11% used · resets Jul 8 at 4:49pm (Europe/Kiev)"
+# e.g. "Current session: 16% used · 38m of 5h · resets Dec 12 at 10:40am (Europe/Kiev)"
 # e.g. "Current week (Fable): 0% used"
-LINE_PATTERN = re.compile(
-    r"^(?P<scope>[^:]+):\s*(?P<pct>\d+)%\s*used"
-    r"(?:\s*·\s*resets\s*(?P<resets>.+))?$"
-)
+# The CLI adds and drops "·"-separated parts between "used" and "resets" (the
+# elapsed part of the window came in later), so the reset is looked up as a part
+# of its own rather than expected right after "used".
+LINE_PATTERN = re.compile(r"^(?P<scope>[^:]+):\s*(?P<pct>\d+)%\s*used(?P<rest>(?:\s*·.*)?)$")
+RESETS_PART_PATTERN = re.compile(r"·\s*resets\s*(?P<resets>[^·]+)")
 RESETS_PATTERN = re.compile(
     r"(?P<month>[A-Za-z]{3})\s+(?P<day>\d{1,2})\s+at\s+"
     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?(?P<ampm>am|pm)",
@@ -89,7 +91,8 @@ def parse_usage_output(output, now_local):
         match = LINE_PATTERN.match(line.strip())
         if not match:
             continue
-        resets_raw = (match.group("resets") or "").strip() or None
+        resets_part = RESETS_PART_PATTERN.search(match.group("rest"))
+        resets_raw = resets_part.group("resets").strip() if resets_part else None
         snapshots.append({
             "scope": match.group("scope").strip(),
             "pct_used": float(match.group("pct")),
@@ -178,6 +181,10 @@ def run(db_path):
     # Taken after the slow call: the reading is as of now, not of when it began.
     now_local = datetime.now(queries.LOCAL_TZ)
     snapshots = parse_usage_output(output, now_local)
+    if not snapshots:
+        # A change in the CLI's wording would otherwise stop the readings without a
+        # word: the run "works" and writes nothing, and the dashboard keeps aging.
+        raise ValueError("no usage lines in `claude -p /usage` output; has its format changed?")
 
     connection = queries.connect(db_path)
     schema.migrate(connection)
@@ -203,9 +210,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     snapshots = run(args.db)
-    if not snapshots:
-        print("No usage lines parsed from `claude -p /usage` output.")
-        return
     for snapshot in snapshots:
         suffix = f" (resets {snapshot['resets_at']})" if snapshot["resets_at"] else ""
         print(f"{snapshot['scope']}: {snapshot['pct_used']:.0f}% used{suffix}")

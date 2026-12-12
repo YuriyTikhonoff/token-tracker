@@ -54,6 +54,25 @@ def test_usage_output_lines_become_snapshots():
     assert parsed[1]["resets_at"] is None
 
 
+def test_parts_between_used_and_resets_are_skipped():
+    output = (
+        "Current session: 16% used · 38m of 5h · resets Oct 14 at 10:40am (Europe/Kiev)\n"
+        "Current week (all models): 78% used · day 7 of 7 · resets Oct 14 at 6pm (Europe/Kiev)\n"
+        "Last 24h · 1444 requests · 3 sessions\n"
+    )
+    parsed = snapshot.parse_usage_output(output, NOW)
+    assert [(s["scope"], s["pct_used"], s["resets_at"]) for s in parsed] == [
+        ("Current session", 16.0, "2026-10-14T07:40:00Z"),
+        ("Current week (all models)", 78.0, "2026-10-14T15:00:00Z"),
+    ]
+
+
+def test_a_report_with_no_usage_lines_is_an_error_not_an_empty_reading(monkeypatch, tmp_path):
+    monkeypatch.setattr(snapshot, "capture_usage_output", lambda: "You are using your subscription\n")
+    with pytest.raises(ValueError, match="format"):
+        snapshot.run(tmp_path / "s.db")
+
+
 def test_only_one_background_snapshot_runs_at_a_time(monkeypatch, tmp_path):
     release, started = threading.Event(), threading.Event()
 
