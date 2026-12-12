@@ -56,7 +56,9 @@ function linePath(points: Point[], x: (ms: number) => number, y: (pct: number) =
 export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const clipId = useId();
   if (!snapshot.resets_at) return null;
-  const closed = snapshot.stale;
+  // The server's flag is as of the last fetch; a page that could not reach it for
+  // a while sees the reset pass on its own clock.
+  const closed = snapshot.stale || new Date(snapshot.resets_at).getTime() <= Date.now();
 
   const windowHours = limitWindowHours(snapshot.scope);
   const end = new Date(snapshot.resets_at).getTime();
@@ -104,7 +106,7 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const tickLabel = (ms: number, index: number) =>
     isWeekly ? (index === 0 ? fmtWeekdayTime(new Date(ms)) : fmtWeekday(new Date(ms))) : localTime(new Date(ms));
 
-  const nowLabelOnLeft = x(factMs) > WIDTH - 120 || old;
+  const nowLabelOnLeft = (x(factMs) > WIDTH - 120 || old) && x(factMs) > PAD.left + 130;
   const gapColor = gapHours >= 0 ? SEVERITY_COLORS.ok : OVER_PACE_COLOR;
   const gapX = x(factMs) + (nowLabelOnLeft ? -8 : 8);
   // Between the lines when the facts reach now; at an old reading that spot is
@@ -117,6 +119,9 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const timeOf = (ms: number) => (isWeekly || closed ? fmtWeekdayTime(new Date(ms)) : localTime(new Date(ms)));
   const readTime = timeOf(readMs);
   const noDataHours = (now - readMs) / HOUR_MS;
+  // The gap label sits under the last reading, so the estimate goes above its marker
+  // unless that runs into the exhaust label along the 100% line.
+  const estimateY = y(pctNow) - 9 > PAD.top + 22 ? y(pctNow) - 9 : y(pctNow) + 15;
   const hatchId = `${clipId}-hatch`;
 
   return (
@@ -250,7 +255,16 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
         {old && !closed && (
           <g>
             <circle cx={x(now)} cy={y(pctNow)} r={4} fill="#161a23" stroke={projectionColor} strokeWidth={2} />
-            <text x={x(now) - 8} y={y(pctNow) + 15} textAnchor="end" fontSize={10.5} fill={projectionColor}>
+            <text
+              x={x(now) - 8}
+              y={estimateY}
+              textAnchor="end"
+              stroke="#161a23"
+              strokeWidth={3}
+              paintOrder="stroke"
+              fontSize={10.5}
+              fill={projectionColor}
+            >
               ≈ {Math.round(pctNow)}% (estimate)
             </text>
           </g>
