@@ -16,8 +16,9 @@ interface LimitPaceChartsProps {
 }
 
 // One section per limit (session, week), side by side; they stack on a narrow screen. With all
-// accounts selected, every account has its own weekly limit, so each gets its own weekly chart, in
-// the account's chart colour, the one logged in now first (as in the limits card).
+// accounts selected, the weekly chart is the logged-in account's, labelled in its chart colour; an
+// account that is not logged in is read only while it is, so its chart is shown when that account
+// is selected on its own.
 export function LimitPaceCharts({
   snapshots,
   accounts,
@@ -40,6 +41,7 @@ export function LimitPaceCharts({
           })),
         ...accounts
           .flatMap((account, index) => {
+            if (!account.is_current) return [];
             const own = weeklyByAccount.find(
               (entry) => entry.account_uuid === account.account_uuid,
             );
@@ -51,10 +53,6 @@ export function LimitPaceCharts({
                 color: accountColor(index),
               }));
           })
-          .sort(
-            (a, b) =>
-              Number(b.account.is_current) - Number(a.account.is_current),
-          )
           .map(({ account, snapshot, color }) => ({
             key: `${account.account_uuid}:${snapshot.scope}`,
             snapshot,
