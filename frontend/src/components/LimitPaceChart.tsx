@@ -139,9 +139,23 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
         <span className="text-[#5c6068]">plan: even pace to the reset</span>
       </div>
       {old && (
-        <div className="mb-2 inline-block rounded border border-[#4a3a1a] bg-[#2a2214] px-2 py-0.5 text-[0.75rem] text-[#d9a441]">
-          {closed ? `Window closed ${timeOf(end)}` : `Data ${ageLabel(snapshot.captured_at).replace(" ago", " old")}`} ·
-          last reading {readTime}, {snapshot.captured_pct_used.toFixed(0)}%
+        // The same badge for every chart fed by the same reading: the tag is about the data
+        // (stale), and a window that has ended since only adds a grey note at the end.
+        <div className="mb-2 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[#2f3442] bg-[#1b2029] py-[3px] pr-2.5 pl-[3px] text-[0.75rem] text-[#c7cbd4]">
+          <span className="rounded bg-[#3a2c12] px-1.5 py-px text-[0.68rem] font-semibold tracking-wide text-[#e8bb5f]">
+            STALE
+          </span>
+          <span>
+            last reading {readTime}, {snapshot.captured_pct_used.toFixed(0)}%
+          </span>
+          <span className="text-[#5c6068]">·</span>
+          <span className="text-[#8a8f98]">{ageLabel(snapshot.captured_at)}</span>
+          {closed && (
+            <>
+              <span className="text-[#5c6068]">·</span>
+              <span className="text-[#8a8f98]">window ended {timeOf(end)}</span>
+            </>
+          )}
         </div>
       )}
       <svg
