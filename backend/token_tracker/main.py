@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import queries, schema
@@ -53,16 +53,26 @@ app.include_router(refresh.router)
 app.include_router(sections.router)
 app.include_router(widget.router)
 
-# Last, so it never shadows the routes above.
-if (STATIC_DIR / "index.html").exists():
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="dashboard")
-else:
+NOT_BUNDLED_PAGE = (
+    "<h1>Token Tracker API</h1>"
+    "<p>The web dashboard is not bundled in this checkout. Run <code>npm run dev</code> "
+    "in <code>frontend/</code>, or <code>npm run build:package</code> there. "
+    "The data is at <a href='/api/data'>/api/data</a>.</p>"
+)
 
-    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    def get_root() -> str:
-        return (
-            "<h1>Token Tracker API</h1>"
-            "<p>The web dashboard is not bundled in this checkout. Run <code>npm run dev</code> "
-            "in <code>frontend/</code>, or <code>npm run build:package</code> there and restart. "
-            "The data is at <a href='/api/data'>/api/data</a>.</p>"
-        )
+
+# Whether the dashboard is built is decided per request, not at import: the Nx dev
+# target starts this server and `vite build --watch --emptyOutDir` together, and a
+# check at import could land in the moment the build has emptied the folder, then
+# serve the placeholder until a restart (--reload only follows Python files).
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def get_root():
+    index = STATIC_DIR / "index.html"
+    if index.exists():
+        return FileResponse(index)
+    return HTMLResponse(NOT_BUNDLED_PAGE)
+
+
+# Last, so it never shadows the routes above. check_dir=False: the folder may not
+# exist yet, or be emptied and refilled by a rebuild while the server runs.
+app.mount("/", StaticFiles(directory=STATIC_DIR, html=True, check_dir=False), name="dashboard")
