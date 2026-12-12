@@ -3,6 +3,7 @@ import { useId } from "react";
 import type { UsageSnapshotTrend } from "../api/types";
 import {
   SEVERITY_COLORS,
+  ageLabel,
   formatSignedDuration,
   fmtWeekday,
   fmtWeekdayTime,
@@ -30,6 +31,11 @@ const AXIS_TEXT_COLOR = "#5c6068";
 
 const Y_TICKS = [0, 25, 50, 75, 100];
 
+// A reading older than this is not "now": the actual line stops at it, and what
+// comes after is drawn as an estimate. /usage is read every few minutes while
+// Claude Code runs, so an hour without one means the machine or the CLI was idle.
+const OLD_READING_MS = HOUR_MS;
+
 type Point = [ms: number, pct: number];
 
 function linePath(points: Point[], x: (ms: number) => number, y: (pct: number) => number): string {
@@ -41,7 +47,10 @@ function linePath(points: Point[], x: (ms: number) => number, y: (pct: number) =
 // Usage over the current limit window against an even plan (the same linear
 // pace LimitRow's bar uses): grey between the lines is unused plan, yellow is
 // usage over it, and the dotted line carries the current rate on to the limit
-// or the reset.
+// or the reset. When the last reading is old, the actual line and the gap stop
+// at that reading (facts only); the time since is hatched as "no data", and the
+// value now is marked as an estimate, since the rate of a busy afternoon says
+// little about a quiet night.
 export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const clipId = useId();
   // A closed window has no current line to draw; the limit row says it needs a fresh reading.
@@ -56,27 +65,34 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const y = (pct: number) => PAD.top + (1 - pct / 100) * (HEIGHT - PAD.top - PAD.bottom);
   const planAt = (ms: number) => ((ms - start) / (end - start)) * 100;
 
+  const readMs = Math.min(Math.max(new Date(snapshot.captured_at).getTime(), start), now);
+  const old = now - readMs > OLD_READING_MS;
+  // The point the facts reach: now while the reading is fresh, else the last reading.
+  const factMs = old ? readMs : now;
+  const factPct = Math.min(100, old ? snapshot.captured_pct_used : snapshot.pct_used);
+  const pctNow = Math.min(100, snapshot.pct_used);
+
   const actual: Point[] = [
     [start, 0],
     ...snapshot.history
       .map((point): Point => [new Date(point.captured_at).getTime(), point.pct_used])
-      .filter(([ms]) => ms > start && ms < now),
-    [now, Math.min(100, snapshot.pct_used)],
+      .filter(([ms]) => ms > start && ms < factMs),
+    [factMs, factPct],
   ];
-  const pctNow = Math.min(100, snapshot.pct_used);
   const planNow = planAt(now);
+  const planFact = planAt(factMs);
   // The gap to the plan in time, the way the limit rows show their margin:
   // plus (green) is spare time under the plan, minus (yellow) is time over it.
-  const gapHours = ((planNow - pctNow) / 100) * windowHours;
+  const gapHours = ((planFact - factPct) / 100) * windowHours;
   const actualPath = linePath(actual, x, y);
-  const gapPath = `${actualPath}L${x(now)} ${y(planNow)}L${x(start)} ${y(0)}Z`;
+  const gapPath = `${actualPath}L${x(factMs)} ${y(planFact)}L${x(start)} ${y(0)}Z`;
 
   const projection = projectionLines(snapshot);
   const projectionColor = projection.severity ? SEVERITY_COLORS[projection.severity] : PLAN_COLOR;
   const rate = snapshot.rate_per_hour;
-  const hitMs = rate > 0 ? now + ((100 - pctNow) / rate) * HOUR_MS : null;
+  const hitMs = rate > 0 ? factMs + ((100 - factPct) / rate) * HOUR_MS : null;
   const projectionEnd = hitMs !== null ? Math.min(hitMs, end) : end;
-  const projectionEndPct = Math.min(100, pctNow + (rate * (projectionEnd - now)) / HOUR_MS);
+  const projectionEndPct = Math.min(100, factPct + (rate * (projectionEnd - factMs)) / HOUR_MS);
   const exhaustsBeforeReset = hitMs !== null && hitMs < end;
 
   const isWeekly = windowHours > 24;
@@ -86,10 +102,18 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
   const tickLabel = (ms: number, index: number) =>
     isWeekly ? (index === 0 ? fmtWeekdayTime(new Date(ms)) : fmtWeekday(new Date(ms))) : localTime(new Date(ms));
 
-  const nowLabelOnLeft = x(now) > WIDTH - 120;
+  const nowLabelOnLeft = x(factMs) > WIDTH - 120 || old;
   const gapColor = gapHours >= 0 ? SEVERITY_COLORS.ok : OVER_PACE_COLOR;
-  const gapX = x(now) + (nowLabelOnLeft ? -8 : 8);
-  const gapY = Math.max(PAD.top + 10, (y(pctNow) + y(planNow)) / 2 + 2);
+  const gapX = x(factMs) + (nowLabelOnLeft ? -8 : 8);
+  // Between the lines when the facts reach now; at an old reading that spot is
+  // crossed by the actual line, so the label goes under it (or above, over plan).
+  const gapY = old
+    ? gapHours >= 0
+      ? Math.min(y(0) - 18, y(factPct) + 18)
+      : Math.max(PAD.top + 10, y(factPct) - 22)
+    : Math.max(PAD.top + 10, (y(factPct) + y(planFact)) / 2 + 2);
+  const readTime = isWeekly ? fmtWeekdayTime(new Date(readMs)) : localTime(new Date(readMs));
+  const hatchId = `${clipId}-hatch`;
 
   return (
     <section className="rounded-lg border border-[#262b36] bg-[#161a23] px-6 py-5">
@@ -105,11 +129,17 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
         </span>
         <span className="text-[#5c6068]">plan: even pace to the reset</span>
       </div>
+      {old && (
+        <div className="mb-2 inline-block rounded border border-[#4a3a1a] bg-[#2a2214] px-2 py-0.5 text-[0.75rem] text-[#d9a441]">
+          Data {ageLabel(snapshot.captured_at).replace(" ago", " old")} · last reading {readTime},{" "}
+          {snapshot.captured_pct_used.toFixed(0)}%
+        </div>
+      )}
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="block h-auto w-full"
         role="img"
-        aria-label={`${account ? `${account.label}, ` : ""}${snapshot.scope}: ${Math.round(pctNow)}% used, plan ${Math.round(planNow)}%`}
+        aria-label={`${account ? `${account.label}, ` : ""}${snapshot.scope}: ${Math.round(factPct)}% used${old ? ` at ${readTime}` : ""}, plan ${Math.round(planFact)}%`}
       >
         <defs>
           <clipPath id={`${clipId}-over`}>
@@ -118,6 +148,10 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
           <clipPath id={`${clipId}-under`}>
             <polygon points={`${x(start)},${y(0)} ${x(end)},${y(100)} ${x(end)},${y(0)}`} />
           </clipPath>
+          <pattern id={hatchId} width={7} height={7} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width={7} height={7} fill="#ffffff" fillOpacity={0.025} />
+            <line x1={0} y1={0} x2={0} y2={7} stroke="#ffffff" strokeOpacity={0.08} strokeWidth={3} />
+          </pattern>
         </defs>
 
         {Y_TICKS.map((pct) => (
@@ -152,6 +186,22 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
           strokeDasharray="5 4"
         />
 
+        {old && (
+          <g>
+            <rect
+              x={x(readMs)}
+              y={y(100)}
+              width={x(now) - x(readMs)}
+              height={y(0) - y(100)}
+              fill={`url(#${hatchId})`}
+            />
+            {x(now) - x(readMs) > 70 && (
+              <text x={(x(readMs) + x(now)) / 2} y={y(0) - 8} textAnchor="middle" fontSize={10} fill={AXIS_TEXT_COLOR}>
+                no data {ageLabel(snapshot.captured_at).replace(" ago", "")}
+              </text>
+            )}
+          </g>
+        )}
         <path d={gapPath} fill={OVER_PACE_COLOR} fillOpacity={0.22} clipPath={`url(#${clipId}-over)`} />
         <path d={gapPath} fill={UNDER_PACE_COLOR} fillOpacity={0.9} clipPath={`url(#${clipId}-under)`} />
         <line
@@ -166,8 +216,8 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
 
         {rate > 0 && (
           <line
-            x1={x(now)}
-            y1={y(pctNow)}
+            x1={x(factMs)}
+            y1={y(factPct)}
             x2={x(projectionEnd)}
             y2={y(projectionEndPct)}
             stroke={projectionColor}
@@ -188,11 +238,22 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
         <path d={actualPath} fill="none" stroke={ACTUAL_COLOR} strokeWidth={2.2} strokeLinejoin="round" />
         <line x1={x(now)} x2={x(now)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="#e6e6e6" strokeOpacity={0.35} />
         <circle cx={x(now)} cy={y(planNow)} r={3.4} fill="#161a23" stroke={PLAN_COLOR} strokeWidth={2} />
-        <circle cx={x(now)} cy={y(pctNow)} r={4.2} fill={ACTUAL_COLOR} stroke="#161a23" strokeWidth={2} />
+        <circle cx={x(factMs)} cy={y(factPct)} r={4.2} fill={ACTUAL_COLOR} stroke="#161a23" strokeWidth={2} />
+        {old && (
+          <g>
+            <circle cx={x(now)} cy={y(pctNow)} r={4} fill="#161a23" stroke={projectionColor} strokeWidth={2} />
+            <text x={x(now) - 8} y={y(pctNow) + 15} textAnchor="end" fontSize={10.5} fill={projectionColor}>
+              ≈ {Math.round(pctNow)}% (estimate)
+            </text>
+          </g>
+        )}
         <text
           x={gapX}
           y={gapY}
           textAnchor={nowLabelOnLeft ? "end" : "start"}
+          stroke="#161a23"
+          strokeWidth={3}
+          paintOrder="stroke"
           fontSize={13}
           fontWeight={700}
           fill={gapColor}
@@ -203,18 +264,23 @@ export function LimitPaceChart({ snapshot, account }: LimitPaceChartProps) {
           x={gapX}
           y={gapY + 13}
           textAnchor={nowLabelOnLeft ? "end" : "start"}
+          stroke="#161a23"
+          strokeWidth={3}
+          paintOrder="stroke"
           fontSize={10}
           fill={AXIS_TEXT_COLOR}
         >
           {gapHours >= 0 ? "under plan" : "over plan"}
+          {old ? `, ${readTime}` : ""}
         </text>
       </svg>
       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[0.72rem] text-[#5c6068]">
         <LegendLine color={ACTUAL_COLOR} label="actual" />
         <LegendLine color={PLAN_COLOR} label="plan" dash="dashed" />
-        <LegendLine color={projectionColor} label="at current rate" dash="dotted" />
+        <LegendLine color={projectionColor} label={old ? "estimate at last rate" : "at current rate"} dash="dotted" />
         <LegendSwatch color={UNDER_PACE_COLOR} label="unused plan" />
         <LegendSwatch color={OVER_PACE_COLOR} label="over plan" />
+        {old && <LegendSwatch color="repeating-linear-gradient(45deg,#ffffff26 0 2px,#ffffff08 2px 5px)" label="no data" />}
       </div>
     </section>
   );
